@@ -82,6 +82,25 @@ is set to German, these are labeled *Bedienungshilfen* and
   to switch between your saved servers (say, home and Tailscale), edit
   the list, or turn on "run automatically at startup."
 
+## One click on the GPU PC
+
+If the same PC runs the server and you dictate on it too, you don't need
+the server running all day. Run this once (no Administrator needed):
+
+```
+client\windows\install_launcher.ps1
+```
+
+It adds a **KubunDictate** entry to the Start menu (press Win and type
+it). One click starts the server, waits a few seconds for the model to
+load, and opens the tray app. When you choose **Quit** in the tray menu,
+the server stops too, so the model no longer holds the graphics card's
+memory. Use `-Desktop` to also put a shortcut on the desktop.
+
+If you set up the boot-time server below, it keeps the model loaded
+whenever the PC is on and the shortcut simply uses it. Remove it
+(`server\uninstall_service.ps1`, as Administrator) to go fully on demand.
+
 ## Start the server automatically
 
 To have the server come up on its own at boot, even before anyone logs
@@ -196,6 +215,26 @@ the clipboard, paste it yourself" was actually enough, whisper-writer's
 extra machinery for auto-typing stopped earning its keep, so this
 project is a smaller, purpose-built alternative instead.
 
+## Choosing the speech model
+
+The server can run one of these. Change it any time with:
+
+```
+server\switch_model.ps1 parakeet-v3
+```
+
+| Model | Notes |
+|---|---|
+| `large-v3-turbo` (default) | Whisper. Any other Whisper name works too (`distil-large-v3`, `medium`, ...). |
+| `parakeet-v3` | NVIDIA Parakeet. Much faster (a long dictation in seconds) and more accurate than Whisper in tests; 25 European languages, picked automatically. |
+| `qwen3-asr-1.7b` | Alibaba Qwen3-ASR, 30 languages. Added but not yet tested on real hardware. |
+
+The script installs whatever the model needs, updates `config.bat`,
+restarts the server if it's running, and waits until the new model is up.
+Run it with no model name to see the current one. The first time you use
+a model it downloads it, which can take a few minutes. English, Spanish,
+Italian and German work with all three.
+
 ## A note on the server's graphics card
 
 The default speech model comfortably fits on a 16GB graphics card with
@@ -226,9 +265,12 @@ docs/            diagrams used by this README
 | `audio.py` | Decodes incoming audio (the server half of the format) |
 | `install.ps1` | One-time setup |
 | `start.bat` | Everyday launcher |
-| `start_hidden.bat` | Silent launcher used by the boot-time startup entry |
+| `start_hidden.bat` | Silent launcher used by the one-click launcher and the boot-time startup entry |
 | `install_service.ps1` / `uninstall_service.ps1` | Start the server automatically at boot |
 | `status.ps1` | One-command check: is the server up? |
+| `switch_model.ps1` | Change the speech model and restart the server |
+| `backends/` | One file per speech model engine (Whisper, Parakeet, Qwen3-ASR) |
+| `requirements-parakeet.txt` / `requirements-qwen3.txt` | Extra packages, installed by `switch_model.ps1` when you pick that model |
 | `config.bat.example` | Template for the server's settings |
 | `requirements.txt` | The pip packages the server needs |
 
@@ -243,7 +285,8 @@ docs/            diagrams used by this README
 | `tray_client_mac.py` / `mac_toast.py` | Mac menu-bar client and its popup |
 | `icons/` | Tray and popup artwork |
 | `windows/install.ps1` / `windows/uninstall.ps1` | One-time setup / removal |
-| `windows/start_tray.bat` | Everyday launcher |
+| `windows/start_tray.bat` | Everyday launcher (client only) |
+| `windows/install_launcher.ps1` / `windows/launch_local.ps1` | The one-click Start menu shortcut for a PC that does both jobs |
 | `mac/install.sh` / `mac/uninstall.sh` | Same, for Mac |
 | `mac/start_tray.sh` | Everyday launcher |
 | `windows/requirements.txt` / `mac/requirements.txt` | The pip packages each client needs |

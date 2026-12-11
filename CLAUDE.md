@@ -352,7 +352,8 @@ per issue:
   audio half was evidenced twice.
 - [#47](https://github.com/andresest83/kubundictate/issues/47)
   **Cloud STT provider: Inworld** (`priority: high`) -- implemented
-  2026-10-05, pending hands-on verification. Motivation: the local
+  2026-10-05, merged via PR [#48](https://github.com/andresest83/kubundictate/pull/48)
+  and in real use by 2026-11-09. Motivation: the local
   model made too many mistakes in real use, and there is a large pool
   of Inworld credits. A server-list entry with `"provider": "inworld"`
   (no url) makes the client call Inworld's sync endpoint directly
@@ -375,6 +376,45 @@ per issue:
     until sign-out/in.
   - Possible follow-up: Inworld's `prompts` field (custom vocabulary)
     -- it heard "KubunDictate" as "Qubon Dictate" in testing.
+- [#49](https://github.com/andresest83/kubundictate/issues/49)
+  **Selectable local STT models: Parakeet v3, Qwen3-ASR-1.7B**
+  (`priority: high`) -- Parakeet **verified 2026-11-09**, Qwen3-ASR
+  written but never run. Motivation: Whisper large-v3-turbo ranks ~#17 on
+  the Open ASR Leaderboard. `server.py` now asks `backends.load()` for the
+  engine named by `KUBUNDICTATE_MODEL` (`parakeet-v3`, `qwen3-asr-1.7b`,
+  or any faster-whisper name, so old configs still work); one model
+  resident at a time, changed with `server/switch_model.ps1`. Required
+  languages: English, Spanish, Italian, German (both models cover them).
+  A 4m47s dictation transcribed in 1.7 s. Real bugs found by running it:
+  - ONNX Runtime rejects external weights that resolve outside the model
+    directory, and the Hugging Face cache is symlinks into `blobs/` -- the
+    model now lives in `server/models/` as plain files.
+  - The latest `onnxruntime-gpu` wants CUDA 13 and **silently fell back to
+    the CPU** against our CUDA 12 libraries. Pinned `<1.24`, added
+    `nvidia-cuda-runtime-cu12`/`nvidia-cufft-cu12`, and the backend now
+    raises if it isn't on the GPU. Same lesson as everywhere: the silent
+    failure is the expensive one.
+  - The "36 s first inference" was the driver's 256 MB kernel-cache limit
+    being smaller than Parakeet's ~640 MB, so every process start
+    recompiled. `CUDA_CACHE_MAXSIZE=4 GB` in the launchers makes a full
+    load + warm-up ~4 s. That finding is what made #50 possible.
+  - Known limits: clips over 20 s are cut at fixed 20 s marks, which can
+    leave a stray period or capital mid-sentence -- cut at the quietest
+    point near the mark instead (not done). Fillers ("um", "uh") are kept.
+- [#50](https://github.com/andresest83/kubundictate/issues/50)
+  **One-click launcher: start server + client on demand, free VRAM on
+  quit** (`priority: high`) -- implemented 2026-12-11, pending hands-on
+  verification. `client/windows/launch_local.ps1` (Start menu shortcut
+  made by `install_launcher.ps1`): starts the server hidden under the
+  user's account if it isn't up, waits for `/health`, starts the tray
+  client, and stops the server it started when the tray quits. Replaces
+  the boot-time Scheduled Task for this box (`install_service.ps1` stays
+  as an opt-in always-on mode). Decided: launcher-only, not an idle-unload
+  server -- only the owner uses this box. Gotchas: `Get-ScheduledTask`
+  hides a SYSTEM-owned task from a non-elevated shell, and a SYSTEM
+  process hides its command line, so existence checks use `schtasks` and
+  the listening port. The owner wants to retire the Mac client (not yet
+  filed).
 - [#5](https://github.com/andresest83/kubundictate/issues/5)
   **Auto-paste vs. clipboard-only** (`priority: medium`, see Product
   notes) -- investigate a Windows `SendInput`-based auto-paste option

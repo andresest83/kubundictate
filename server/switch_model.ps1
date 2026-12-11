@@ -1,9 +1,11 @@
 # Switches the model the server runs (#49): sets KUBUNDICTATE_MODEL in
 # config.bat, installs that engine's extra dependencies, restarts the
 # server (the old model is unloaded when its process exits), and waits for
-# /health to report the new one. Needs an elevated (Administrator)
-# PowerShell, same as install_service.ps1, because the scheduled task runs
-# as SYSTEM.
+# /health to report the new one. Works with both ways of running the server:
+# the on-demand launcher (client\windows\launch_local.ps1, #50) -- no
+# elevation needed -- and the always-on boot task (install_service.ps1),
+# which runs as SYSTEM and so needs an elevated (Administrator) PowerShell.
+# If the server isn't running, it just updates config.bat for the next start.
 #
 #   .\server\switch_model.ps1 parakeet-v3
 #   .\server\switch_model.ps1 qwen3-asr-1.7b
@@ -46,8 +48,13 @@ if ([string]::IsNullOrWhiteSpace($Model)) {
 }
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $isAdmin) {
-    Write-Error "Run this from an elevated (Administrator) PowerShell -- it restarts the server's SYSTEM scheduled task."
+# schtasks, not Get-ScheduledTask: that one silently omits a SYSTEM-owned task
+# when not elevated, which would make a registered task look absent.
+# (cmd /c: under ErrorActionPreference=Stop, PowerShell 5.1 would turn its
+# "Access is denied" stderr into a terminating error.)
+$hasTask = (& cmd /c "schtasks /query /tn $taskName 2>&1" | Out-String) -notmatch "cannot find"
+if ($hasTask -and -not $isAdmin) {
+    Write-Error "The boot-time '$taskName' task is registered, and restarting it needs an elevated (Administrator) PowerShell."
     exit 1
 }
 if (-not (Test-Path $venvPython)) {
@@ -92,18 +99,26 @@ $lines | Set-Content -Path $configPath -Encoding ascii
 Write-Output "config.bat: KUBUNDICTATE_MODEL $current -> $Model"
 
 # --- restart ---
-if (-not (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
-    Write-Output "No '$taskName' scheduled task, so nothing was restarted. Stop the running server (if any) and start it again with server\start.bat."
+function Get-ServerProcesses {
+    Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
+        Where-Object { $_.CommandLine -like "*$scriptDir*server.py*" }
+}
+
+$running = [bool](Get-ServerProcesses)
+if (-not $hasTask -and -not $running) {
+    Write-Output "The server isn't running, so nothing was restarted. The new model loads the next time you launch KubunDictate."
     exit 0
 }
 Write-Output "Restarting the server..."
-Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
-# Stopping the task ends the launcher; make sure the python it started is
-# gone too, or it would still hold the port and the old model's VRAM.
-Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
-    Where-Object { $_.CommandLine -match 'server\.py' } |
-    ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-Start-ScheduledTask -TaskName $taskName
+if ($hasTask) { Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue }
+# Make sure the python is gone, or it would still hold the port and the old
+# model's VRAM.
+Get-ServerProcesses | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+if ($hasTask) {
+    Start-ScheduledTask -TaskName $taskName
+} else {
+    Start-Process -FilePath (Join-Path $scriptDir "start_hidden.bat") -WorkingDirectory $scriptDir -WindowStyle Hidden
+}
 
 # --- wait for the new model ---
 # A first run downloads the weights (GBs), so be generous.
